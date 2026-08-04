@@ -1,0 +1,74 @@
+{
+    "name": "@fmfl-devteam/discord-html-transcripts",
+    "version": "0.1.0",
+    "description": "Generate secure, standalone HTML transcripts from discord.js channels and messages, including Components V2.",
+    "keywords": [
+        "discord",
+        "discord.js",
+        "transcript",
+        "html",
+        "components-v2"
+    ],
+    "license": "MIT",
+    "author": "Fmfl-Devteam",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/fmfl-devteam/discord-html-transcripts.git"
+    },
+    "homepage": "https://github.com/fmfl-devteam/discord-html-transcripts",
+    "bugs": {
+        "url": "https://github.com/fmfl-devteam/discord-html-transcripts/issues"
+    },
+    "type": "module",
+    "main": "./dist/index.cjs",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "import": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "types": "./dist/index.d.cts",
+                "default": "./dist/index.cjs"
+            }
+        }
+    },
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "sideEffects": false,
+    "engines": {
+        "node": ">=20"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "peerDependencies": {
+        "discord.js": "^14.27.0"
+    },
+    "overrides": {
+        "esbuild": "0.28.1"
+    },
+    "scripts": {
+        "build": "tsup",
+        "test": "npm run build && vitest run",
+        "test:watch": "vitest",
+        "lint": "biome check .",
+        "format": "biome check --write .",
+        "typecheck": "tsc --noEmit",
+        "prepublishOnly": "npm run lint && npm run typecheck && npm run test && npm run build"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "^2.5.6",
+        "@types/node": "^22.20.1",
+        "@vitest/coverage-v8": "^3.2.7",
+        "discord.js": "14.27.0",
+        "tsup": "^8.5.1",
+        "typescript": "~5.9.2",
+        "vitest": "^3.2.7"
+    }
+}
