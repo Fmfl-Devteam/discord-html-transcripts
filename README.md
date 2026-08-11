@@ -7,10 +7,6 @@ message components as well as Components V2 display components.
 The generated document contains its CSS and requires no JavaScript, framework, CDN stylesheet, or
 web font. It supports light, dark, automatic, mobile, and print layouts.
 
-> Repository note: the repository, homepage, and issue URLs in `package.json` use the visible
-> `example.invalid` placeholder because no canonical public repository URL was available when this
-> package was created. Replace those metadata values before the first publication.
-
 ## Requirements
 
 - Node.js 20 or newer
