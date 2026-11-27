@@ -33,14 +33,14 @@ yarn add @fmfl-devteam/discord-html-transcripts discord.js
 import { createTranscript } from "@fmfl-devteam/discord-html-transcripts";
 
 const transcript = await createTranscript(channel, {
-  filename: `transcript-${channel.id}.html`,
-  theme: "dark",
-  includeComponents: true,
-  includeAttachments: true,
+    filename: `transcript-${channel.id}.html`,
+    theme: "dark",
+    includeComponents: true,
+    includeAttachments: true,
 });
 
 await targetChannel.send({
-  files: [transcript.attachment],
+    files: [transcript.attachment],
 });
 ```
 
@@ -55,8 +55,8 @@ maximum is 10,000 messages. Discord API and permission failures are wrapped in a
 import { generateFromMessages } from "@fmfl-devteam/discord-html-transcripts";
 
 const transcript = await generateFromMessages(messages, {
-  title: "Ticket Transcript",
-  theme: "auto",
+    title: "Ticket Transcript",
+    theme: "auto",
 });
 ```
 
@@ -70,8 +70,8 @@ import { writeFile } from "node:fs/promises";
 import { createTranscript } from "@fmfl-devteam/discord-html-transcripts";
 
 const transcript = await createTranscript(channel, {
-  title: "Audit Transcript",
-  poweredBy: false,
+    title: "Audit Transcript",
+    poweredBy: false,
 });
 
 await writeFile(transcript.filename, transcript.html, "utf8");
@@ -81,26 +81,26 @@ await writeFile(transcript.filename, transcript.html, "utf8");
 
 ```ts
 interface TranscriptOptions {
-  limit?: number;
-  filename?: string;
-  title?: string;
-  description?: string;
-  includeSystemMessages?: boolean;
-  includeAttachments?: boolean;
-  includeComponents?: boolean;
-  includeEmbeds?: boolean;
-  includeReactions?: boolean;
-  includeAvatars?: boolean;
-  includeUserIds?: boolean;
-  includeChannelId?: boolean;
-  poweredBy?: boolean;
-  saveImages?: boolean;
-  maxInlineMediaBytes?: number;
-  maxSingleMediaBytes?: number;
-  theme?: "light" | "dark" | "auto";
-  timezone?: string;
-  locale?: string;
-  generatedAt?: Date;
+    limit?: number;
+    filename?: string;
+    title?: string;
+    description?: string;
+    includeSystemMessages?: boolean;
+    includeAttachments?: boolean;
+    includeComponents?: boolean;
+    includeEmbeds?: boolean;
+    includeReactions?: boolean;
+    includeAvatars?: boolean;
+    includeUserIds?: boolean;
+    includeChannelId?: boolean;
+    poweredBy?: boolean;
+    saveImages?: boolean;
+    maxInlineMediaBytes?: number;
+    maxSingleMediaBytes?: number;
+    theme?: "light" | "dark" | "auto";
+    timezone?: string;
+    locale?: string;
+    generatedAt?: Date;
 }
 ```
 

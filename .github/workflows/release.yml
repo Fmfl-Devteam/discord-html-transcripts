@@ -1,88 +1,88 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
+    push:
+        tags:
+            - "v*.*.*"
 
 permissions:
-  contents: write
-  id-token: write
+    contents: write
+    id-token: write
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
 
 jobs:
-  release:
-    name: Publish npm package and GitHub release
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    release:
+        name: Publish npm package and GitHub release
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
 
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v6
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-          package-manager-cache: false
+            - name: Set up Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: "24"
+                  registry-url: "https://registry.npmjs.org"
+                  package-manager-cache: false
 
-      - name: Read and verify package version
-        id: package
-        shell: bash
-        run: |
-          PACKAGE_NAME="$(node -p "require('./package.json').name")"
-          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+            - name: Read and verify package version
+              id: package
+              shell: bash
+              run: |
+                  PACKAGE_NAME="$(node -p "require('./package.json').name")"
+                  PACKAGE_VERSION="$(node -p "require('./package.json').version")"
 
-          if [[ "$GITHUB_REF_NAME" != "v$PACKAGE_VERSION" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match package version $PACKAGE_VERSION." >&2
-            exit 1
-          fi
+                  if [[ "$GITHUB_REF_NAME" != "v$PACKAGE_VERSION" ]]; then
+                    echo "Tag $GITHUB_REF_NAME does not match package version $PACKAGE_VERSION." >&2
+                    exit 1
+                  fi
 
-          echo "name=$PACKAGE_NAME" >> "$GITHUB_OUTPUT"
-          echo "version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
+                  echo "name=$PACKAGE_NAME" >> "$GITHUB_OUTPUT"
+                  echo "version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Install dependencies
-        run: npm ci
+            - name: Install dependencies
+              run: npm ci
 
-      - name: Verify release build
-        run: npm run prepublishOnly
+            - name: Verify release build
+              run: npm run prepublishOnly
 
-      - name: Check npm registry
-        id: registry
-        shell: bash
-        env:
-          PACKAGE_NAME: ${{ steps.package.outputs.name }}
-          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
-        run: |
-          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --json > /dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "$PACKAGE_NAME@$PACKAGE_VERSION is already published; skipping npm publish."
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
+            - name: Check npm registry
+              id: registry
+              shell: bash
+              env:
+                  PACKAGE_NAME: ${{ steps.package.outputs.name }}
+                  PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+              run: |
+                  if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --json > /dev/null 2>&1; then
+                    echo "published=true" >> "$GITHUB_OUTPUT"
+                    echo "$PACKAGE_NAME@$PACKAGE_VERSION is already published; skipping npm publish."
+                  else
+                    echo "published=false" >> "$GITHUB_OUTPUT"
+                  fi
 
-      - name: Publish package to npm
-        if: steps.registry.outputs.published != 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --ignore-scripts
+            - name: Publish package to npm
+              if: steps.registry.outputs.published != 'true'
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+              run: npm publish --access public --ignore-scripts
 
-      - name: Create GitHub release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGE_NAME: ${{ steps.package.outputs.name }}
-          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            echo "GitHub release $GITHUB_REF_NAME already exists; skipping creation."
-          else
-            gh release create "$GITHUB_REF_NAME" \
-              --verify-tag \
-              --generate-notes \
-              --title "$PACKAGE_NAME $PACKAGE_VERSION"
-          fi
+            - name: Create GitHub release
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PACKAGE_NAME: ${{ steps.package.outputs.name }}
+                  PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+              run: |
+                  if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+                    echo "GitHub release $GITHUB_REF_NAME already exists; skipping creation."
+                  else
+                    gh release create "$GITHUB_REF_NAME" \
+                      --verify-tag \
+                      --generate-notes \
+                      --title "$PACKAGE_NAME $PACKAGE_VERSION"
+                  fi
