@@ -1,3 +1,5 @@
+import type { ComponentEmoji, ComponentNode } from "./components/types.js";
+
 export interface MentionIndex {
     users: ReadonlyMap<string, string>;
     roles: ReadonlyMap<string, string>;
@@ -60,23 +62,40 @@ export interface NormalizedReply {
     unavailable: boolean;
 }
 
-export interface NormalizedMessage {
+export interface NormalizedContent {
+    content: string;
+    mentions: MentionIndex;
+    attachments: NormalizedAttachment[];
+    embeds: NormalizedEmbed[];
+    components: ComponentNode[];
+}
+
+export interface NormalizedSnapshot extends NormalizedContent {
+    createdAt: number;
+}
+
+export interface NormalizedPoll {
+    question?: string;
+    answers: Array<{ text?: string; emoji?: ComponentEmoji; voteCount?: number }>;
+    allowMultiselect?: boolean;
+    resultsFinalized: boolean;
+    expiresAt?: number;
+}
+
+export interface NormalizedMessage extends NormalizedContent {
     id: string;
     channelId: string;
     guildId?: string;
     author: NormalizedAuthor;
-    content: string;
-    mentions: MentionIndex;
     createdAt: number;
     editedAt?: number;
     pinned: boolean;
     tts: boolean;
     system: boolean;
     type: number;
-    attachments: NormalizedAttachment[];
-    embeds: NormalizedEmbed[];
     reactions: NormalizedReaction[];
-    components: unknown[];
+    poll?: NormalizedPoll;
+    forwarded?: NormalizedSnapshot[];
     reply?: NormalizedReply;
     thread?: { id: string; name: string };
 }

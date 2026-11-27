@@ -1,10 +1,14 @@
 import { MessageType } from "discord.js";
-import { normalizeComponent } from "./components/normalizeComponent.js";
 import { renderComponent } from "./components/renderComponent.js";
 import type { ComponentRenderContext, ResolvedMedia } from "./components/renderContext.js";
-import type { ComponentNode } from "./components/types.js";
+import { renderComponentEmoji } from "./components/renderEmoji.js";
 import { renderMarkdown } from "./markdown.js";
-import type { NormalizedMessage } from "./model.js";
+import type {
+    NormalizedContent,
+    NormalizedMessage,
+    NormalizedPoll,
+    NormalizedSnapshot,
+} from "./model.js";
 import { renderAttachment } from "./renderAttachment.js";
 import { renderEmbed } from "./renderEmbed.js";
 import { escapeAttribute, escapeHtml, sanitizeUrl } from "./security.js";
@@ -24,7 +28,6 @@ export interface MessageRenderContext {
     >;
     dateFormatter: Intl.DateTimeFormat;
     inlined: ReadonlyMap<string, string>;
-    normalizedComponents: readonly ComponentNode[];
 }
 
 function initials(name: string): string {
@@ -37,7 +40,7 @@ function initials(name: string): string {
 }
 
 function resolveMedia(
-    message: NormalizedMessage,
+    message: NormalizedContent,
     value: string,
     inlined: ReadonlyMap<string, string>,
 ): ResolvedMedia | null {
@@ -75,7 +78,11 @@ function resolveMedia(
     };
 }
 
-export function renderMessage(message: NormalizedMessage, context: MessageRenderContext): string {
+function renderContent(
+    message: NormalizedContent,
+    context: MessageRenderContext,
+    afterText = "",
+): string {
     const markdownContext = { mentions: message.mentions, dateFormatter: context.dateFormatter };
     const componentContext: ComponentRenderContext = {
         markdown: markdownContext,
@@ -87,6 +94,69 @@ export function renderMessage(message: NormalizedMessage, context: MessageRender
             return id;
         },
     };
+    const attachments = context.options.includeAttachments
+        ? message.attachments.map((item) => renderAttachment(item, context)).join("")
+        : "";
+    const embeds = context.options.includeEmbeds
+        ? message.embeds
+              .map((embed) =>
+                  renderEmbed(embed, { markdown: markdownContext, inlined: context.inlined }),
+              )
+              .join("")
+        : "";
+    const components = context.options.includeComponents
+        ? message.components.map((item) => renderComponent(item, componentContext)).join("")
+        : "";
+    const text = message.content
+        ? `<div class="message-content markdown">${renderMarkdown(message.content, markdownContext)}</div>`
+        : "";
+    return `${text}${afterText}${attachments ? `<div class="attachments">${attachments}</div>` : ""}${embeds ? `<div class="embeds">${embeds}</div>` : ""}${components ? `<div class="components">${components}</div>` : ""}`;
+}
+
+function renderPoll(poll: NormalizedPoll, formatter: Intl.DateTimeFormat): string {
+    const mode =
+        poll.allowMultiselect === undefined
+            ? ""
+            : poll.allowMultiselect
+              ? " · Multiple answers allowed"
+              : " · Single answer";
+    const status = poll.resultsFinalized ? "Final results" : "Results not finalized";
+    const expiry =
+        poll.expiresAt === undefined ? "" : ` · Expires ${renderTime(poll.expiresAt, formatter)}`;
+    const answers = poll.answers
+        .map((answer) => {
+            const label =
+                renderComponentEmoji(answer.emoji) + (answer.text ? escapeHtml(answer.text) : "");
+            const count =
+                answer.voteCount === undefined
+                    ? ""
+                    : ` <span class="poll-count">${answer.voteCount} ${answer.voteCount === 1 ? "vote" : "votes"}</span>`;
+            return `<li>${label || "Answer unavailable"}${count}</li>`;
+        })
+        .join("");
+    return `<section class="poll" aria-label="Poll"><strong>${escapeHtml(poll.question ?? "Poll question unavailable")}</strong>${answers ? `<ol>${answers}</ol>` : "<p>Poll answers unavailable</p>"}<small>${status}${mode}${expiry}</small></section>`;
+}
+
+function renderTime(timestamp: number, formatter: Intl.DateTimeFormat): string {
+    const date = new Date(timestamp);
+    return `<time datetime="${date.toISOString()}">${escapeHtml(formatter.format(date))}</time>`;
+}
+
+function renderForwarded(
+    snapshots: readonly NormalizedSnapshot[],
+    context: MessageRenderContext,
+): string {
+    const content = snapshots
+        .map((snapshot) => {
+            const body = renderContent(snapshot, context);
+            const timestamp = renderTime(snapshot.createdAt, context.dateFormatter);
+            return `<div class="forwarded-snapshot">${timestamp}${body || "<p>Forwarded content unavailable</p>"}</div>`;
+        })
+        .join("");
+    return `<section class="forwarded"><strong>Forwarded message</strong>${content || "<p>Forwarded content unavailable</p>"}</section>`;
+}
+
+export function renderMessage(message: NormalizedMessage, context: MessageRenderContext): string {
     const avatar =
         context.options.includeAvatars && message.author.avatarUrl
             ? (context.inlined.get(message.author.avatarUrl) ??
@@ -106,21 +176,6 @@ export function renderMessage(message: NormalizedMessage, context: MessageRender
         message.system && !message.content
             ? `<p class="system-content">Discord system event: ${escapeHtml(MessageType[message.type] ?? String(message.type))}</p>`
             : "";
-    const attachments = context.options.includeAttachments
-        ? message.attachments.map((item) => renderAttachment(item, context)).join("")
-        : "";
-    const embeds = context.options.includeEmbeds
-        ? message.embeds
-              .map((embed) =>
-                  renderEmbed(embed, { markdown: markdownContext, inlined: context.inlined }),
-              )
-              .join("")
-        : "";
-    const components = context.options.includeComponents
-        ? context.normalizedComponents
-              .map((item) => renderComponent(item, componentContext))
-              .join("")
-        : "";
     const reactions = context.options.includeReactions
         ? message.reactions
               .map(
@@ -133,18 +188,18 @@ export function renderMessage(message: NormalizedMessage, context: MessageRender
         ? `<div class="thread-reference"><span aria-hidden="true">#</span> Thread: <strong>${escapeHtml(message.thread.name)}</strong></div>`
         : "";
 
+    const content = renderContent(message, context, systemFallback);
+    const poll = message.poll ? renderPoll(message.poll, context.dateFormatter) : "";
+    const forwarded = message.forwarded ? renderForwarded(message.forwarded, context) : "";
+
     return `<article class="message${message.system ? " system-message" : ""}" id="message-${escapeAttribute(message.id)}" data-message-id="${escapeAttribute(message.id)}"${context.options.includeUserIds ? ` data-author-id="${escapeAttribute(message.author.id)}"` : ""}>
     ${reply}
     <div class="message-grid">
       <div class="avatar">${avatar ? `<img src="${escapeAttribute(avatar)}" alt="${escapeAttribute(message.author.displayName)}'s avatar" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${escapeHtml(initials(message.author.displayName))}</span>`}</div>
       <div class="message-main">
         <header class="message-header"><strong class="author">${escapeHtml(message.author.displayName)}</strong>${message.author.displayName !== message.author.username ? `<span class="username">@${escapeHtml(message.author.username)}</span>` : ""}${badges}<time datetime="${new Date(message.createdAt).toISOString()}" title="${escapeAttribute(context.dateFormatter.format(new Date(message.createdAt)))}">${escapeHtml(context.dateFormatter.format(new Date(message.createdAt)))}</time>${message.editedAt ? `<span class="edited" title="Edited ${escapeAttribute(context.dateFormatter.format(new Date(message.editedAt)))}">(edited)</span>` : ""}</header>
-        ${message.content ? `<div class="message-content markdown">${renderMarkdown(message.content, markdownContext)}</div>` : ""}${systemFallback}${attachments ? `<div class="attachments">${attachments}</div>` : ""}${embeds ? `<div class="embeds">${embeds}</div>` : ""}${components ? `<div class="components">${components}</div>` : ""}${thread}${reactions ? `<div class="reactions" aria-label="Reactions">${reactions}</div>` : ""}
+        ${content}${poll}${forwarded}${thread}${reactions ? `<div class="reactions" aria-label="Reactions">${reactions}</div>` : ""}
       </div>
     </div>
   </article>`;
-}
-
-export function normalizeMessageComponents(message: NormalizedMessage): ComponentNode[] {
-    return message.components.map(normalizeComponent);
 }

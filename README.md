@@ -157,6 +157,12 @@ Messages include author and display names, bot/webhook badges, optional IDs, ava
 edits, pins, TTS, system events, threads, replies, unavailable references, embeds, attachments, and
 reactions. Replies are resolved when the referenced message is present in the provided/fetched set.
 
+Polls show the question, answers, vote counts available from discord.js, and whether the results
+are finalized. Forwarded messages show the snapshot Discord provides, including its original
+timestamp, text, attachments, embeds, and components. The same inclusion and image-inlining options
+apply to snapshots. Rendering uses the supplied poll and snapshot data without fetching voters or
+the original forwarded message.
+
 The Markdown renderer supports bold, italic, underline, strikethrough, spoilers, inline and fenced
 code, headings, lists, blockquotes, masked and plain links, Discord timestamps, user/role/channel
 mentions, Unicode emoji, and custom Discord emoji.

@@ -1,4 +1,3 @@
-import type { ComponentNode } from "./components/types.js";
 import type { NormalizedMessage, TranscriptMetadata } from "./model.js";
 import { renderMessage } from "./renderMessage.js";
 import { escapeAttribute, escapeHtml } from "./security.js";
@@ -23,7 +22,6 @@ export function renderDocument(
     options: DocumentRenderOptions,
     formatter: Intl.DateTimeFormat,
     inlined: ReadonlyMap<string, string>,
-    components: readonly ComponentNode[][],
 ): string {
     const channelContext = [
         metadata.guildName,
@@ -38,12 +36,11 @@ export function renderDocument(
             : "";
     const content = messages.length
         ? messages
-              .map((message, index) =>
+              .map((message) =>
                   renderMessage(message, {
                       options,
                       dateFormatter: formatter,
                       inlined,
-                      normalizedComponents: components[index] ?? [],
                   }),
               )
               .join("\n")

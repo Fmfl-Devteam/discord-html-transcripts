@@ -1,6 +1,7 @@
 import type { ComponentNode } from "./components/types.js";
-import type { NormalizedMessage } from "./model.js";
+import type { NormalizedContent, NormalizedMessage } from "./model.js";
 import { sanitizeUrl } from "./security.js";
+import type { TranscriptOptions } from "./types.js";
 
 const ALLOWED_IMAGE_TYPES = new Set([
     "image/png",
@@ -47,6 +48,35 @@ function componentUrls(component: ComponentNode): string[] {
     }
 }
 
+function addAttachmentUrls(urls: Set<string>, content: NormalizedContent): void {
+    for (const attachment of content.attachments) {
+        if (attachment.contentType?.startsWith("image/")) urls.add(attachment.url);
+    }
+}
+
+function addEmbedUrls(urls: Set<string>, content: NormalizedContent): void {
+    for (const embed of content.embeds) {
+        if (embed.imageUrl) urls.add(embed.imageUrl);
+        if (embed.thumbnailUrl) urls.add(embed.thumbnailUrl);
+        if (embed.author?.iconUrl) urls.add(embed.author.iconUrl);
+        if (embed.footer?.iconUrl) urls.add(embed.footer.iconUrl);
+    }
+}
+
+function addComponentUrls(urls: Set<string>, content: NormalizedContent): void {
+    for (const component of content.components) {
+        for (const url of componentUrls(component)) {
+            if (!url.startsWith("attachment://")) {
+                urls.add(url);
+                continue;
+            }
+            const name = url.slice("attachment://".length);
+            const attachment = content.attachments.find((item) => item.name === name);
+            if (attachment) urls.add(attachment.url);
+        }
+    }
+}
+
 async function readLimited(response: Response, maximum: number): Promise<Uint8Array | null> {
     const statedSize = Number(response.headers.get("content-length") ?? 0);
     if (statedSize > maximum) return null;
@@ -75,26 +105,26 @@ async function readLimited(response: Response, maximum: number): Promise<Uint8Ar
 
 export async function inlineDiscordImages(
     messages: readonly NormalizedMessage[],
-    components: readonly ComponentNode[][],
+    options: Required<
+        Pick<TranscriptOptions, "includeAttachments" | "includeEmbeds" | "includeComponents">
+    >,
     maximumTotal: number,
     maximumSingle: number,
 ): Promise<ReadonlyMap<string, string>> {
     const urls = new Set<string>();
     for (const message of messages) {
         if (message.author.avatarUrl) urls.add(message.author.avatarUrl);
-        for (const attachment of message.attachments) {
-            if (attachment.contentType?.startsWith("image/")) urls.add(attachment.url);
-        }
-        for (const embed of message.embeds) {
-            if (embed.imageUrl) urls.add(embed.imageUrl);
-            if (embed.thumbnailUrl) urls.add(embed.thumbnailUrl);
-            if (embed.author?.iconUrl) urls.add(embed.author.iconUrl);
-            if (embed.footer?.iconUrl) urls.add(embed.footer.iconUrl);
-        }
+        addAttachmentUrls(urls, message);
+        addEmbedUrls(urls, message);
     }
-    for (const list of components) {
-        for (const component of list) {
-            for (const url of componentUrls(component)) urls.add(url);
+    for (const message of messages) {
+        addComponentUrls(urls, message);
+    }
+    for (const message of messages) {
+        for (const snapshot of message.forwarded ?? []) {
+            if (options.includeAttachments) addAttachmentUrls(urls, snapshot);
+            if (options.includeEmbeds) addEmbedUrls(urls, snapshot);
+            if (options.includeComponents) addComponentUrls(urls, snapshot);
         }
     }
 

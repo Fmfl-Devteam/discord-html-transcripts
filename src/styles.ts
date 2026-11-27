@@ -144,6 +144,16 @@ hr.component-separator.spacing-1 { margin: 4px 0; } hr.component-separator.spaci
 .unknown-component { width: 100%; padding: 7px 9px; border: 1px dashed var(--border); color: var(--muted); font-size: .75rem; }
 .unknown-component span { color: var(--faint); }
 .thread-reference { margin-top: 8px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font-size: .8rem; }
+.poll, .forwarded { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); overflow-wrap: anywhere; }
+.poll { max-width: 560px; }
+.poll ol { margin: 6px 0; padding-left: 24px; }
+.poll li + li { margin-top: 4px; }
+.poll li .component-emoji { margin-right: 5px; }
+.poll-count, .poll small, .forwarded-snapshot > time { color: var(--muted); font-size: .8rem; }
+.poll p, .forwarded p { margin: 4px 0 0; }
+.forwarded { border-left: 3px solid var(--faint); }
+.forwarded-snapshot + .forwarded-snapshot { margin-top: 8px; }
+.forwarded-snapshot > time { display: block; margin: 2px 0; }
 .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .reaction { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); font-size: .8rem; }
 .transcript-footer { border-top: 1px solid var(--border); padding: 18px 24px; text-align: center; color: var(--faint); font-size: .75rem; }

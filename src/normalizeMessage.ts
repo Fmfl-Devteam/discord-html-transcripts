@@ -1,12 +1,15 @@
-import type { Message } from "discord.js";
+import { type Message, MessageReferenceType, type MessageSnapshot } from "discord.js";
+import { normalizeComponent } from "./components/normalizeComponent.js";
 import type {
     MentionIndex,
     NormalizedAttachment,
+    NormalizedContent,
     NormalizedEmbed,
     NormalizedMessage,
+    NormalizedPoll,
 } from "./model.js";
 
-function mentionIndex(message: Message): MentionIndex {
+function mentionIndex(message: Pick<MessageSnapshot, "mentions">): MentionIndex {
     return {
         users: new Map(
             message.mentions.users.map(
@@ -28,7 +31,9 @@ function mentionIndex(message: Message): MentionIndex {
     };
 }
 
-function normalizeAttachments(message: Message): NormalizedAttachment[] {
+function normalizeAttachments(
+    message: Pick<MessageSnapshot, "attachments">,
+): NormalizedAttachment[] {
     return message.attachments.map((attachment) => ({
         id: attachment.id,
         name: attachment.name,
@@ -44,7 +49,7 @@ function normalizeAttachments(message: Message): NormalizedAttachment[] {
     }));
 }
 
-function normalizeEmbeds(message: Message): NormalizedEmbed[] {
+function normalizeEmbeds(message: Pick<MessageSnapshot, "embeds">): NormalizedEmbed[] {
     return message.embeds.map((embed) => ({
         ...(embed.title ? { title: embed.title } : {}),
         ...(embed.description ? { description: embed.description } : {}),
@@ -95,12 +100,67 @@ function normalizeEmbeds(message: Message): NormalizedEmbed[] {
     }));
 }
 
+function normalizeContent(
+    message: Pick<
+        MessageSnapshot,
+        "content" | "mentions" | "attachments" | "embeds" | "components"
+    >,
+): NormalizedContent {
+    return {
+        content: message.content ?? "",
+        mentions: mentionIndex(message),
+        attachments: normalizeAttachments(message),
+        embeds: normalizeEmbeds(message),
+        components: message.components.map(normalizeComponent),
+    };
+}
+
+function normalizePoll(poll: NonNullable<Message["poll"]>): NormalizedPoll {
+    const expiresAt = poll.expiresTimestamp;
+    return {
+        ...(poll.question.text ? { question: poll.question.text } : {}),
+        answers: poll.answers.map((answer) => {
+            const emoji = answer.emoji;
+            const id = emoji?.id && /^\d+$/.test(emoji.id) ? emoji.id : undefined;
+            const name = emoji?.name ?? undefined;
+            return {
+                ...(answer.text ? { text: answer.text } : {}),
+                ...(id || name
+                    ? {
+                          emoji: {
+                              ...(id ? { id } : {}),
+                              ...(name ? { name } : {}),
+                              animated: emoji?.animated ?? false,
+                          },
+                      }
+                    : {}),
+                ...(Number.isSafeInteger(answer.voteCount) && answer.voteCount >= 0
+                    ? { voteCount: answer.voteCount }
+                    : {}),
+            };
+        }),
+        ...(typeof poll.allowMultiselect === "boolean"
+            ? { allowMultiselect: poll.allowMultiselect }
+            : {}),
+        resultsFinalized: poll.resultsFinalized === true,
+        ...(expiresAt !== null && Number.isFinite(expiresAt) ? { expiresAt } : {}),
+    };
+}
+
 export function normalizeMessage(message: Message): NormalizedMessage {
     const avatarUrl = message.author.displayAvatarURL({ extension: "png", size: 64 });
     const referenceId = message.reference?.messageId;
     const editedAt = message.editedTimestamp ?? undefined;
     const thread = message.thread;
+    const forwarded =
+        message.messageSnapshots?.map((snapshot) => ({
+            ...normalizeContent(snapshot),
+            createdAt: snapshot.createdTimestamp,
+        })) ?? [];
+    const isForward =
+        message.reference?.type === MessageReferenceType.Forward || forwarded.length > 0;
     return {
+        ...normalizeContent(message),
         id: message.id,
         channelId: message.channelId,
         ...(message.guildId ? { guildId: message.guildId } : {}),
@@ -115,22 +175,21 @@ export function normalizeMessage(message: Message): NormalizedMessage {
             bot: message.author.bot,
             webhook: message.webhookId !== null,
         },
-        content: message.content,
-        mentions: mentionIndex(message),
         createdAt: message.createdTimestamp,
         ...(editedAt === undefined ? {} : { editedAt }),
         pinned: message.pinned,
         tts: message.tts,
         system: message.system,
         type: message.type,
-        attachments: normalizeAttachments(message),
-        embeds: normalizeEmbeds(message),
         reactions: message.reactions.cache.map((reaction) => ({
             emoji: reaction.emoji.toString(),
             count: reaction.count,
         })),
-        components: [...message.components],
-        ...(referenceId ? { reply: { messageId: referenceId, unavailable: true } } : {}),
+        ...(message.poll ? { poll: normalizePoll(message.poll) } : {}),
+        ...(isForward ? { forwarded } : {}),
+        ...(referenceId && !isForward
+            ? { reply: { messageId: referenceId, unavailable: true } }
+            : {}),
         ...(thread ? { thread: { id: thread.id, name: thread.name } } : {}),
     };
 }

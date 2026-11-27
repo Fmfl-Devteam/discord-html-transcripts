@@ -5,7 +5,6 @@ import { inlineDiscordImages } from "./media.js";
 import type { TranscriptMetadata } from "./model.js";
 import { normalizeMessage, resolveReplies } from "./normalizeMessage.js";
 import { type DocumentRenderOptions, renderDocument } from "./renderDocument.js";
-import { normalizeMessageComponents } from "./renderMessage.js";
 import { sanitizeFilename } from "./security.js";
 import { TranscriptFetchError, type TranscriptOptions, type TranscriptResult } from "./types.js";
 
@@ -96,7 +95,6 @@ async function generate(
             : sorted.filter((message) => !message.system);
     const messages = filtered.map(normalizeMessage);
     resolveReplies(messages);
-    const components = messages.map(normalizeMessageComponents);
     const first = sorted[0];
     const metadataSource = suppliedMetadata ?? sourceMetadata(first?.channel, first);
     const generatedAt = dateValue(options.generatedAt);
@@ -117,10 +115,11 @@ async function generate(
         ...(metadataSource.channelId ? { channelId: metadataSource.channelId } : {}),
         generatedAt,
     };
+    const rendering = documentOptions(options);
     const inlined = options.saveImages
         ? await inlineDiscordImages(
               messages,
-              components,
+              rendering,
               byteLimit(
                   options.maxInlineMediaBytes,
                   DEFAULT_TOTAL_MEDIA_BYTES,
@@ -134,14 +133,7 @@ async function generate(
           )
         : new Map<string, string>();
     const filename = sanitizeFilename(options.filename);
-    const html = renderDocument(
-        messages,
-        metadata,
-        documentOptions(options),
-        formatter,
-        inlined,
-        components,
-    );
+    const html = renderDocument(messages, metadata, rendering, formatter, inlined);
     return {
         html,
         filename,
