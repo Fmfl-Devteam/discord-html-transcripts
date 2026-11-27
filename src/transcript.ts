@@ -1,5 +1,5 @@
 import type { Message, TextBasedChannel } from "discord.js";
-import { AttachmentBuilder, Collection } from "discord.js";
+import { AttachmentBuilder, Collection, SnowflakeUtil } from "discord.js";
 import { createDateFormatter } from "./format.js";
 import { inlineDiscordImages } from "./media.js";
 import type { TranscriptMetadata } from "./model.js";
@@ -82,13 +82,55 @@ function compareMessages(left: Message, right: Message): number {
     return left.createdTimestamp - right.createdTimestamp || left.id.localeCompare(right.id);
 }
 
+function compareSnowflakes(left: string, right: string): number {
+    return left.length - right.length || left.localeCompare(right);
+}
+
+function compareCandidates(left: Message, right: Message): number {
+    return left.createdTimestamp - right.createdTimestamp || compareSnowflakes(left.id, right.id);
+}
+
+function dateBound(date: Date | undefined, fallback: number, name: string): number {
+    if (date === undefined) return fallback;
+    if (!(date instanceof Date) || !Number.isFinite(date.getTime())) {
+        throw new RangeError(`${name} must be a valid Date.`);
+    }
+    return date.getTime();
+}
+
+function messageSelection(options: TranscriptOptions) {
+    const filter = options.filter;
+    if (options.startDate === undefined && options.endDate === undefined && filter === undefined) {
+        return undefined;
+    }
+    const start = dateBound(options.startDate, -Infinity, "startDate");
+    const end = dateBound(options.endDate, Infinity, "endDate");
+    if (start > end) throw new RangeError("startDate must be at or before endDate.");
+    if (filter !== undefined && typeof filter !== "function") {
+        throw new TypeError("filter must be a function.");
+    }
+    const includeSystem = options.includeSystemMessages ?? true;
+    return {
+        start,
+        end,
+        matches(message: Message): boolean {
+            if (message.createdTimestamp < start || message.createdTimestamp >= end) return false;
+            if (!includeSystem && message.system) return false;
+            if (filter === undefined) return true;
+            const result: unknown = filter(message);
+            // Report the invalid return type without leaving an async predicate's rejection unhandled.
+            if (result instanceof Promise) void result.catch(() => {});
+            if (typeof result !== "boolean") throw new TypeError("filter must return a boolean.");
+            return result;
+        },
+    };
+}
+
 async function generate(
-    source: readonly Message[],
+    sorted: readonly Message[],
     options: TranscriptOptions,
     suppliedMetadata?: SourceMetadata,
 ): Promise<TranscriptResult> {
-    const limit = validateLimit(options.limit);
-    const sorted = [...source].sort(compareMessages).slice(-limit);
     const filtered =
         (options.includeSystemMessages ?? true)
             ? sorted
@@ -146,9 +188,9 @@ async function generate(
  *
  * The input collection or array is copied and is never mutated. Messages are sorted by creation
  * time from oldest to newest, with their snowflake IDs used as a stable tie-breaker. When `limit`
- * is provided, only the newest messages within that limit are included. Message references are
- * resolved only when the referenced message is present in the supplied input; this function does
- * not perform Discord API requests.
+ * is provided, only the newest messages within that limit are included. With date bounds or a
+ * filter, the limit counts matching messages. Message references are resolved only when the
+ * referenced message is exported. This function does not perform Discord API requests.
  *
  * The returned result contains the complete HTML string, the sanitized `.html` filename, and a
  * discord.js `AttachmentBuilder` that can be passed directly to `channel.send()`.
@@ -157,8 +199,9 @@ async function generate(
  * @param options - Controls transcript metadata, included message features, media handling, theme,
  * locale, timezone, filename, and attribution footer. All options are optional.
  * @returns A promise resolving to the generated HTML, filename, and Discord attachment.
- * @throws {RangeError} If `limit`, media byte limits, `generatedAt`, `locale`, or `timezone` is
- * invalid.
+ * @throws {RangeError} If the date range, `limit`, media byte limits, `generatedAt`, `locale`, or
+ * `timezone` is invalid.
+ * @throws {TypeError} If the filter is invalid or returns a non-boolean value.
  *
  * @example
  * ```ts
@@ -178,7 +221,41 @@ export async function generateFromMessages(
     options: TranscriptOptions = {},
 ): Promise<TranscriptResult> {
     const values = messages instanceof Collection ? [...messages.values()] : [...messages];
-    return generate(values, options);
+    const limit = validateLimit(options.limit);
+    const selection = messageSelection(options);
+    if (!selection) return generate(values.sort(compareMessages).slice(-limit), options);
+
+    const matching: Message[] = [];
+    values.sort((left, right) => compareCandidates(right, left));
+    for (const message of values) {
+        if (message.createdTimestamp < selection.start) break;
+        if (!selection.matches(message)) continue;
+        matching.push(message);
+        if (matching.length === limit) break;
+    }
+    matching.sort(compareMessages);
+    const first = matching[0] ?? values.at(-1);
+    return generate(matching, options, sourceMetadata(first?.channel, first));
+}
+
+async function fetchMessagePage(
+    channel: TextBasedChannel,
+    limit: number,
+    before: string | undefined,
+    selective: boolean,
+) {
+    try {
+        return await channel.messages.fetch({
+            limit,
+            ...(before ? { before } : {}),
+            ...(selective ? { cache: false } : {}),
+        });
+    } catch (error) {
+        throw new TranscriptFetchError(
+            `Could not fetch messages for channel ${channel.id}. Check that the channel is readable and the bot has ViewChannel and ReadMessageHistory permissions.`,
+            { cause: error },
+        );
+    }
 }
 
 /**
@@ -186,8 +263,8 @@ export async function generateFromMessages(
  *
  * Messages are fetched from newest to oldest in batches of at most 100 using Discord's `before`
  * cursor. Duplicate message IDs are removed, and the final transcript is sorted chronologically
- * from oldest to newest. By default, up to 10,000 messages are fetched; use `options.limit` to
- * request a smaller number of the channel's newest messages.
+ * from oldest to newest. By default, up to 10,000 messages are retained. With date bounds or a
+ * filter, the limit counts matching messages and the fetch may inspect more of the history.
  *
  * The bot must be able to view the channel and read its message history. This function only reads
  * messages: it does not modify the channel, messages, threads, reactions, or attachments. The
@@ -199,8 +276,9 @@ export async function generateFromMessages(
  * @returns A promise resolving to the generated HTML, sanitized filename, and Discord attachment.
  * @throws {TranscriptFetchError} If Discord rejects or otherwise fails a message-history request,
  * commonly because `ViewChannel` or `ReadMessageHistory` is missing.
- * @throws {RangeError} If `limit`, media byte limits, `generatedAt`, `locale`, or `timezone` is
- * invalid.
+ * @throws {RangeError} If the date range, `limit`, media byte limits, `generatedAt`, `locale`, or
+ * `timezone` is invalid.
+ * @throws {TypeError} If the filter is invalid or returns a non-boolean value.
  *
  * @example
  * ```ts
@@ -223,29 +301,50 @@ export async function createTranscript(
     options: TranscriptOptions = {},
 ): Promise<TranscriptResult> {
     const limit = validateLimit(options.limit);
-    const fetched = new Map<string, Message>();
-    let before: string | undefined;
-
-    try {
-        while (fetched.size < limit) {
-            const batchSize = Math.min(100, limit - fetched.size);
-            const batch = await channel.messages.fetch({
-                limit: batchSize,
-                ...(before ? { before } : {}),
-            });
-            if (batch.size === 0) break;
-            for (const message of batch.values()) fetched.set(message.id, message);
-            const oldest = [...batch.values()].sort(compareMessages)[0];
-            if (!oldest || oldest.id === before) break;
-            before = oldest.id;
-            if (batch.size < batchSize) break;
-        }
-    } catch (error) {
-        throw new TranscriptFetchError(
-            `Could not fetch messages for channel ${channel.id}. Check that the channel is readable and the bot has ViewChannel and ReadMessageHistory permissions.`,
-            { cause: error },
-        );
+    const selection = messageSelection(options);
+    const metadata = sourceMetadata(channel);
+    if (
+        selection &&
+        (selection.start === selection.end || selection.end <= SnowflakeUtil.epochNumber)
+    ) {
+        return generate([], options, metadata);
     }
 
-    return generate([...fetched.values()], options, sourceMetadata(channel));
+    let before: string | undefined;
+    // An end beyond the 42-bit snowflake timestamp covers every possible Discord message.
+    if (selection && selection.end < SnowflakeUtil.epochNumber + 2 ** 42) {
+        before = SnowflakeUtil.generate({
+            timestamp: selection.end,
+            workerId: 0n,
+            processId: 0n,
+            increment: 0n,
+        }).toString();
+    }
+
+    const retained = new Map<string, Message>();
+    while (retained.size < limit) {
+        const batchSize = selection ? 100 : Math.min(100, limit - retained.size);
+        const batch = await fetchMessagePage(channel, batchSize, before, selection !== undefined);
+        const page = [...batch.values()].sort(selection ? compareCandidates : compareMessages);
+        const oldest = page[0];
+        if (!oldest) break;
+
+        if (selection) {
+            for (const message of page.reverse()) {
+                if (before !== undefined && compareSnowflakes(message.id, before) >= 0) continue;
+                if (!selection.matches(message)) continue;
+                retained.set(message.id, message);
+                if (retained.size === limit) break;
+            }
+            if (oldest.createdTimestamp < selection.start) break;
+        } else {
+            for (const message of page) retained.set(message.id, message);
+        }
+
+        if (before !== undefined && compareSnowflakes(oldest.id, before) >= 0) break;
+        if (batch.size < batchSize) break;
+        before = oldest.id;
+    }
+
+    return generate([...retained.values()].sort(compareMessages).slice(-limit), options, metadata);
 }

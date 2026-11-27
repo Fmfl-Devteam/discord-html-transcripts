@@ -46,7 +46,7 @@ await targetChannel.send({
 
 `createTranscript()` fetches up to 100 messages per request, follows the oldest message ID with
 `before`, removes duplicate IDs, and produces a stable oldest-to-newest transcript. The default
-maximum is 10,000 messages. Discord API and permission failures are wrapped in a
+export limit is 10,000 messages. Discord API and permission failures are wrapped in a
 `TranscriptFetchError` with channel and permission context.
 
 ## Loaded Messages
@@ -62,6 +62,25 @@ const transcript = await generateFromMessages(messages, {
 
 The input may be a `Collection<string, Message>` or a readonly `Message[]`. Input order does not
 matter; messages are sorted chronologically. A `limit` keeps the newest N messages.
+
+## Select Messages
+
+Both entry points accept optional creation-time bounds and a synchronous predicate:
+
+```ts
+const transcript = await createTranscript(channel, {
+    startDate: new Date("2026-01-01T00:00:00Z"),
+    endDate: new Date("2026-02-01T00:00:00Z"),
+    filter: (message) => !message.author.bot,
+    limit: 100,
+});
+```
+
+The start is inclusive and the end is exclusive. Either can be omitted. When a date bound or
+filter is supplied, the limit counts messages that pass the date, system-message, and predicate
+checks. The predicate runs newest first, and the transcript renders oldest first. A channel export
+starts before the end bound and can inspect more messages than it exports. Without a date bound or
+filter, `includeSystemMessages: false` excludes system messages after applying the limit.
 
 ## Save to Disk
 
@@ -82,6 +101,9 @@ await writeFile(transcript.filename, transcript.html, "utf8");
 ```ts
 interface TranscriptOptions {
     limit?: number;
+    startDate?: Date;
+    endDate?: Date;
+    filter?: (message: Message) => boolean;
     filename?: string;
     title?: string;
     description?: string;
@@ -106,7 +128,10 @@ interface TranscriptOptions {
 
 | Option                  | Default             | Description                                                                             |
 | ----------------------- | ------------------- | --------------------------------------------------------------------------------------- |
-| `limit`                 | `10000`             | Newest messages to fetch or retain; integer from 1 through 10,000.                      |
+| `limit`                 | `10000`             | Newest messages to retain, counting matches with selectors. Integer from 1 to 10,000.   |
+| `startDate`             | none                | Inclusive lower bound on message creation time.                                         |
+| `endDate`               | none                | Exclusive upper bound on message creation time.                                         |
+| `filter`                | none                | Synchronous predicate applied to date-eligible messages in newest-first order.          |
 | `filename`              | `transcript.html`   | Attachment filename. Unsafe filesystem characters are replaced and `.html` is appended. |
 | `title`                 | Channel-based title | Transcript heading and document title.                                                  |
 | `description`           | none                | Plain-text description in the document header.                                          |

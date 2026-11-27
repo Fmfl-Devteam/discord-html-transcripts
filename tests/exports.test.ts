@@ -10,7 +10,12 @@ import { describe, expect, it } from "vitest";
 
 describe("published API", () => {
     it("exports all public functions and types from the scoped package root", () => {
-        const options: TranscriptOptions = { theme: "auto" };
+        const options: TranscriptOptions = {
+            theme: "auto",
+            startDate: new Date("2026-01-01"),
+            endDate: new Date("2026-01-02"),
+            filter: (message) => !message.author.bot,
+        };
         const resultShape: Pick<TranscriptResult, "filename"> = { filename: "test.html" };
         expect(options.theme).toBe("auto");
         expect(resultShape.filename).toBe("test.html");

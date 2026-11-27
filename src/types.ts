@@ -1,10 +1,16 @@
-import type { AttachmentBuilder } from "discord.js";
+import type { AttachmentBuilder, Message } from "discord.js";
 
 export type TranscriptTheme = "light" | "dark" | "auto";
 
 export interface TranscriptOptions {
-    /** Maximum number of messages. Channel fetches are capped at 10,000. */
+    /** Maximum number of messages to retain, up to 10,000. Counts matches when using a selector. */
     limit?: number;
+    /** Include messages created at or after this instant. */
+    startDate?: Date;
+    /** Include messages created before this instant. */
+    endDate?: Date;
+    /** Synchronous predicate evaluated newest first, after date and system-message checks. */
+    filter?: (message: Message) => boolean;
     filename?: string;
     title?: string;
     description?: string;
